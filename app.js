@@ -105,25 +105,78 @@
   var COMMIT_URL = "https://firestore.googleapis.com/v1/projects/" + cfg.projectId +
     "/databases/(default)/documents:commit?key=" + encodeURIComponent(cfg.apiKey);
 
+  function byId(id) {
+    for (var i = 0; i < apps.length; i++) if (apps[i].id === id) return apps[i];
+    return null;
+  }
+  /* يكتب الرقم الجديد في كل مكان يظهر فيه عدّاد هذا التطبيق */
+  function paintCounts(id) {
+    var app = byId(id);
+    if (!app) return;
+    var n = Math.max(0, Math.round(Number(app.downloads) || 0));
+    var i, els = document.querySelectorAll('[data-count="' + id + '"]');
+    for (i = 0; i < els.length; i++) {
+      els[i].textContent = fmtCount(n);
+      flash(els[i]);
+    }
+    els = document.querySelectorAll('[data-count-n="' + id + '"]');
+    for (i = 0; i < els.length; i++) {
+      els[i].textContent = String(n);
+      flash(els[i]);
+    }
+  }
+  function flash(el) {
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+    setTimeout(function () { el.classList.remove("flash"); }, 700);
+  }
+  /* يقرأ الأعداد من قاعدة البيانات ويحدّثها في الصفحة بدون إعادة رسم،
+     حتى لا يضيع تعليق نصف مكتوب. */
+  function refreshCounts() {
+    return fetchApps().then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var app = byId(list[i].id);
+        if (app && app.downloads !== list[i].downloads) {
+          app.downloads = list[i].downloads;
+          paintCounts(app.id);
+        }
+      }
+    }).catch(function () {});
+  }
+  function sendBump(id) {
+    return fetch(COMMIT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        writes: [{
+          transform: {
+            document: "projects/" + cfg.projectId + "/databases/(default)/documents/" + COLL + "/" + id,
+            fieldTransforms: [{ fieldPath: "downloads", increment: { integerValue: "1" } }]
+          }
+        }]
+      }),
+      keepalive: true
+    });
+  }
+  /* كل ضغطة تحميل: نزيد الرقم على الشاشة فوراً، ونرسل الطلب مع الصفحة
+     (keepalive) حتى لا يقطعه الانتقال إلى الملف، ثم نصحّح الرقم من
+     الخادم. التحميل نفسه لا يُمنع أبداً. */
   function bumpDownload(id) {
     if (!id) return;
-    try {
-      fetch(COMMIT_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          writes: [{
-            transform: {
-              document: "projects/" + cfg.projectId + "/databases/(default)/documents/" + COLL + "/" + id,
-              fieldTransforms: [{ fieldPath: "downloads", increment: { integerValue: "1" } }]
-            }
-          }]
-        }),
-        keepalive: true
-      }).catch(function (e) {
-        if (window.console) console.warn("download count not recorded:", e);
-      });
-    } catch (e) {}
+    var app = byId(id);
+    var before = app ? Number(app.downloads) || 0 : 0;
+    if (app) { app.downloads = before + 1; paintCounts(id); }
+    var p;
+    try { p = sendBump(id); } catch (e) { p = null; }
+    if (!p) { if (app) setTimeout(refreshCounts, 1200); return; }
+    p.then(function (r) {
+      if (r && r.ok) refreshCounts();
+      else { if (app) { app.downloads = before; paintCounts(id); } }
+    }).catch(function () {
+      /* الطلب انقطع: الرقم قد يكون وصل أو لا، فنسأل الخادم بعد قليل */
+      setTimeout(refreshCounts, 1500);
+    });
   }
   function fmtCount(n) {
     var v = Number(n);
@@ -382,7 +435,7 @@
           '<p class="tag" dir="auto">' + esc(a.tagline) + "</p>" +
         "</a>" +
         '<p class="meta"><span dir="ltr">' + esc(fmtSize(a.sizeBytes)) + " · v" + esc(a.version) + "</span>" +
-          '<span class="dot">·</span><span class="dlc">' + esc(fmtCount(a.downloads)) + "</span></p>" +
+          '<span class="dot">·</span><span class="dlc" data-count="' + esc(a.id) + '">' + esc(fmtCount(a.downloads)) + "</span></p>" +
         '<a class="dl" data-app="' + esc(a.id) + '" href="' + esc(a.apkUrl || "#") + '"' + (a.apkUrl ? " download" : "") + ' aria-label="تحميل ' + esc(a.name) + '">' +
           svg("dl") + "تحميل</a>" +
       "</article>";
@@ -411,7 +464,7 @@
         '<li><b dir="ltr">' + esc(fmtSize(a.sizeBytes)) + "</b><span>الحجم</span></li>" +
         '<li><b dir="ltr">v' + esc(a.version) + "</b><span>الإصدار</span></li>" +
         "<li><b>" + esc(fmtDate(a.updatedAt)) + "</b><span>آخر تحديث</span></li>" +
-        "<li><b>" + esc(String(Math.max(0, Math.round(Number(a.downloads) || 0)))) + "</b><span>تحميل</span></li>" +
+        "<li><b data-count-n=\"" + esc(a.id) + "\">" + esc(String(Math.max(0, Math.round(Number(a.downloads) || 0)))) + "</b><span>تحميل</span></li>" +
       "</ul>";
     var news = (a.whatsNew && a.whatsNew.length)
       ? '<h3>الجديد في هذا الإصدار</h3><ul class="news">' +
@@ -477,6 +530,16 @@
     var a = e.target && e.target.closest ? e.target.closest("a[data-app]") : null;
     if (a) bumpDownload(a.getAttribute("data-app"));
   });
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", function () { render(); refreshCounts(); });
+  /* العودة إلى الصفحة من التحميل أو من خلفية الهاتف: نقرأ الأعداد من جديد */
+  var firstShow = true;
+  window.addEventListener("pageshow", function (e) {
+    if (e && e.persisted) { boot(); return; }
+    if (firstShow) { firstShow = false; return; }
+    refreshCounts();
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") refreshCounts();
+  });
   boot();
 })();

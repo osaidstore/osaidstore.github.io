@@ -191,3 +191,7 @@ body.locked{overflow:hidden}
 }
 .cmt-send:disabled{opacity:.6}
 .cmt-err{margin:0;font-size:11.5px;color:#ff8f8f}
+
+/* وميض خفيف على الرقم عند تغيّره */
+.dlc.flash,.facts b.flash{animation:numflash .7s ease-out}
+@keyframes numflash{0%{color:#ff8a4c}100%{}}
