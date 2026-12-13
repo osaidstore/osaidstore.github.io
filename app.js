@@ -21,6 +21,28 @@
     return '<svg viewBox="0 0 24 24" aria-hidden="true"' + (cls ? ' class="' + cls + '"' : "") +
       '><use href="#g-' + id + '"/></svg>';
   }
+  /* ---------- قناة واتساب ---------- */
+  var CHANNEL = {
+    name: "END",
+    url: "https://whatsapp.com/channel/0029VbD0b269Gv7Uu2AdVf1l"
+  };
+  /* أيقونة جرس مرسومة هنا بدل ملف الأيقونات، حتى لا يُمسّ index.html */
+  function bellSvg() {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M12 4.4a5.3 5.3 0 0 0-5.3 5.3c0 4.6-1.7 6-1.7 6h14s-1.7-1.4-1.7-6A5.3 5.3 0 0 0 12 4.4z"/>' +
+      '<path d="M10.5 19.1a1.8 1.8 0 0 0 3 0"/></svg>';
+  }
+  /* شريط المتابعة: واحد في الرئيسية وآخر في كل صفحة تطبيق، نفس الشكل */
+  function followBand(cls) {
+    return '<a class="follow' + (cls ? " " + cls : "") + '" href="' + CHANNEL.url +
+      '" target="_blank" rel="noopener">' +
+        '<span class="follow-ic">' + bellSvg() + "</span>" +
+        '<span class="follow-txt"><b>قناة ' + esc(CHANNEL.name) + "</b>" +
+          "<span>تابع القناة على واتساب</span></span>" +
+        '<span class="follow-go">متابعة</span>' +
+      "</a>";
+  }
+
   function fmtSize(bytes) {
     if (!bytes) return "—";
     var mb = bytes / 1048576;
@@ -468,10 +490,11 @@
 
   function listView() {
     if (!apps.length) {
-      return '<div class="state"><p class="state-title">لا توجد تطبيقات بعد</p>' +
+      return followBand() + '<div class="state"><p class="state-title">لا توجد تطبيقات بعد</p>' +
         '<p class="state-sub">ستظهر هنا التطبيقات التي ينشرها صاحب المتجر.</p></div>';
     }
-    return '<div class="sec"><h2>التطبيقات</h2><span>' + apps.length + " تطبيقات</span></div>" +
+    return followBand() +
+      '<div class="sec"><h2>التطبيقات</h2><span>' + apps.length + " تطبيقات</span></div>" +
       '<div class="grid">' + apps.map(card).join("") + "</div>";
   }
 
@@ -502,6 +525,7 @@
       facts +
       '<a class="dl-big" data-app="' + esc(a.id) + '" href="' + esc(a.apkUrl || "#") + '"' + (a.apkUrl ? " download" : "") + ">" + svg("dl") +
         "<span>تحميل</span><span class=\"sz\" dir=\"ltr\">" + esc(fmtSize(a.sizeBytes)) + "</span></a>" +
+      followBand("on-app") +
       shots(a) +
       '<h3>الوصف</h3><p class="body" dir="auto">' + esc(a.description) + "</p>" +
       news +

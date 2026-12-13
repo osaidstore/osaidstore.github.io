@@ -195,3 +195,25 @@ body.locked{overflow:hidden}
 /* وميض خفيف على الرقم عند تغيّره */
 .dlc.flash,.facts b.flash{animation:numflash .7s ease-out}
 @keyframes numflash{0%{color:#ff8a4c}100%{}}
+
+/* ---- متابعة قناة واتساب ---- */
+.follow{
+  display:flex; align-items:center; gap:11px; text-decoration:none; color:inherit;
+  background:var(--card); border:1px solid var(--line); border-radius:16px;
+  padding:10px 12px; margin:0 0 15px;
+}
+.follow-ic{
+  width:36px; height:36px; border-radius:12px; flex:none; display:grid; place-items:center;
+  background:rgba(37,211,102,.13); border:1px solid rgba(37,211,102,.26);
+}
+.follow-ic svg{width:19px;height:19px;fill:none;stroke:#5fd68e;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.follow-txt{display:flex; flex-direction:column; gap:1px; min-width:0; flex:1}
+.follow-txt b{font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.follow-txt span{font-size:11px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.follow-go{
+  flex:none; height:30px; display:inline-flex; align-items:center; padding:0 13px;
+  border-radius:10px; font-size:12px; font-weight:600; color:#7fe0a4;
+  background:rgba(37,211,102,.14); border:1px solid rgba(37,211,102,.3);
+}
+.follow.on-app{margin:0 0 20px}
+.follow:active{background:#17171f}
