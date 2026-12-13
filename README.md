@@ -1,95 +1,92 @@
-# OSAID Store — static front end (design round, no backend)
+# OSAID Store
 
-Two surfaces over one dataset: the public store and a private admin. No build step,
-no framework, no webfonts, no external requests.
+Two surfaces over one Firestore collection: a public store anyone can read, and a
+private admin only he can write to. No build step, no framework, no webfonts.
 
 ```
-index.html      public store
-styles.css      store styling
-app.js          renders the grid and the app page from the data
-data/apps.js    the app records
-data/auth.js    the admin password hash (prototype only)
-auth-lib.js     password check, unlock flag, password change
-unlock.js       the 15-tap gesture and the password sheet on the store
-admin.html      private admin (noindex, never linked from the store)
-admin.css       admin styling (also loaded on demand by the store's password sheet)
-admin.js        gate, app list, add/edit form, password change
+index.html          public store
+styles.css          store styling + shared tokens
+app.js              store: reads published apps from Firestore over REST, renders grid and app page
+unlock.js           the silent 15-tap gesture on the store header
+firebase-config.js  the Firebase web config (public by design) + collection name
+admin.html          private admin (noindex, never linked from the store)
+admin.css           admin styling
+admin.js            admin: Firebase Auth sign-in, Firestore reads/writes, password change
+assets/shots/       the three sample screenshots (placeholders)
 ```
 
-## Reaching the admin
+## Hosting
 
-There is no button and no link anywhere on the store. Tapping the word **OSAID Store**
-in the store header 15 times opens a password sheet. The correct password opens
-`admin.html`.
+GitHub Pages, repository root, at `https://osaidstore.github.io/` (that origin is the one
+authorized in Firebase Auth). The pages must be served over http(s): opening them from
+`file://` will not work, because the store calls Firestore cross-origin and the admin
+loads its SDK as a module.
 
-- No visible feedback at all: no line, no counter, no colour change. The word looks
-  exactly like plain text while it is being tapped. The only feedback is a short
-  vibration in his hand, which nobody watching can see.
-- The count resets after 3.5 seconds without a tap, so a stray hand opens nothing.
-- `admin.html` also asks for the password if it is opened directly. Unlocking lasts
-  for the browser tab session, so moving around inside the admin does not re-prompt.
+## The public store (no SDK)
 
-**Demo password: `osaid2026`** — change it from الإعدادات → تغيير كلمة السر.
+`app.js` sends one POST to `…/documents:runQuery` with a structured query filtered on
+`status == "published"`. The filter is required: Firestore rejects an unfiltered list
+against these rules. No Firebase SDK is loaded on this page, so a visit costs one small
+JSON request (plus its CORS preflight) instead of ~120 KB of SDK.
 
-## How the password is stored right now
+- Skeleton cards while loading, a clear empty state, and an error state with a retry
+  button if the request fails or takes more than 12 seconds.
+- Results are sorted newest first by `updatedAt`. A document with no `name` is skipped,
+  so a half-written record cannot show up as a blank card.
+- The app page (`#/app/<id>`) is a hash route in the same file, so it needs no server
+  rewrite rules.
 
-`data/auth.js` holds a SHA-256 hash of the password, not the password itself. The check
-runs in the browser (`auth-lib.js`). Changing the password writes a new hash to this
-browser's `localStorage`, so the new password works on that device only; the file's
-default stays the same everywhere else.
+## The admin
 
-This is a curtain, not a lock. Anyone who opens the files can read the code and the
-hash, and the app data is public anyway. With a backend the password is verified on the
-server, no hash ships to the browser, the admin page is only served to a signed-in
-session, and password reset happens by email.
+Reached only by tapping the **OSAID Store** word in the store header 15 times. There is
+no visible feedback at all (no line, no counter, no colour change); the only feedback is
+a short vibration, and the count resets after 3.5 seconds without a tap. The 15th tap
+opens `admin.html`, which asks for his email and password and signs in with Firebase Auth.
 
-## The app record
+Inside: his apps with a green **منشور** or amber **مسودة** pill, an add/edit form, and
+settings for changing the password (real Firebase password change, with re-authentication)
+and signing out. Saving writes straight to Firestore; deleting removes the document.
 
-One object per app, the shape the admin writes and the database will serve. No colours,
-no formatted strings: every presentation decision is made in `app.js` from these fields.
+The Firebase SDK (v11.6.0, modular) is loaded only by `admin.js`.
 
-| field | type | set by | notes |
-|---|---|---|---|
-| `id` | string | auto (slug from name) | used in `#/app/<id>` |
-| `name` | string | admin | Latin or Arabic, rendered in its own direction |
-| `tagline` | string | admin | one line, clamped to two |
-| `description` | string | admin | app page only |
-| `whatsNew` | string[] | admin | one line per change |
-| `iconUrl` | string | admin (upload) | empty = placeholder monogram tile |
-| `screenshots` | string[] | admin (uploads) | empty = no strip, no image requests |
-| `apkUrl` | string | admin (upload) | empty = button does nothing |
-| `version` | string | admin | `"1.4"` |
-| `sizeBytes` | number | computed from the APK | UI formats to `42 MB` |
-| `updatedAt` | string | set on save | ISO date, UI formats to `10 ديسمبر` |
-| `published` | boolean | admin (switch) | `false` = draft, hidden from the store |
-| `likes`, `downloads` | number | backend | 0 for now, not displayed |
+## The record
 
-The public store renders records where `published !== false`. The admin renders all of
-them with a published/draft pill. That single flag is the "only he publishes" hook.
+One document per app in `apps`, id = slug of the name.
 
-## Screenshots on the app page
+| field | type | notes |
+|---|---|---|
+| `name` | string | required; a document without one is ignored by the store |
+| `tagline` | string | one line under the name |
+| `description` | string | app page |
+| `whatsNew` | string[] | one entry per line in the form |
+| `iconUrl` | string | URL of an uploaded icon; empty = monogram tile |
+| `screenshots` | string[] | URLs, in display order |
+| `apkUrl` | string | download URL |
+| `version` | string | `"1.4"` |
+| `sizeBytes` | number | typed in MB in the form, stored as bytes |
+| `updatedAt` | string | ISO date, set on save |
+| `status` | string | `"published"` or `"draft"` — the field the rules read |
+| `likes`, `downloads` | number | carried in the record, not displayed yet |
 
-A horizontal strip that scrolls sideways (CSS scroll-snap), each image 250 px tall and
-keeping its own aspect ratio, so portrait and landscape both look right. The next image
-peeks in at the edge as the cue. Images are lazy. An app with no screenshots draws
-nothing and requests nothing.
+## Uploads: links for now
 
-## What is placeholder
+Firebase Storage needs the paid Blaze plan with a card, so the admin takes **URLs** for
+the icon, the screenshots and the APK. The picker buttons are still there; using one
+explains that uploads are not available yet and points at the URL field. Nothing is
+silently dropped.
 
-- All five app records: names, taglines, descriptions, versions, sizes, dates, notes.
-- Icons are monogram tiles; the three Rusty City screenshots are generated frames.
-- Download links go nowhere.
-- The admin's save and delete only change the in-memory list: reload the page and
-  everything returns to `data/apps.js`. No upload is stored anywhere.
-- The password, as described above.
-- The admin shows a demo draft (`Rusty City 2`) so both states are visible.
+One-tap upload later needs either Blaze + a card (Storage, with rules scoped to his uid),
+or a free image host for the images plus GitHub release assets for the APK. The form
+would gain a real upload button that writes the returned URL into the same fields, so
+nothing else on the page changes.
 
-## Not built yet
+## What is still open
 
-Hosting, the database, real authentication, file storage for icons/screenshots/APKs,
-likes, comments, download counts, search.
-
-## Preview
-
-Serve the folder (`python3 -m http.server 8000`) or open `index.html` directly. The
-password check needs a secure context: https or localhost, or `file://` in Chrome.
+- **Drafts need a read rule.** The admin lists the whole collection; if the rules only
+  allow reading `status == "published"` (even for him), the admin falls back to the
+  published list and shows a warning instead of the drafts. Adding
+  `request.auth.uid == "<his uid>"` to the read condition fixes it.
+- The collection currently holds one stray document, `apps/sample`, with only
+  `status: published`. It has no name, so the store ignores it. Delete it when convenient.
+- Nothing is seeded: the store shows its empty state until he publishes his first app.
+- Likes, comments and download counts are not built yet.
