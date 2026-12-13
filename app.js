@@ -51,7 +51,7 @@
           '<h2 class="name" dir="auto">' + esc(a.name) + "</h2>" +
           '<p class="tag" dir="auto">' + esc(a.tagline) + "</p>" +
         "</a>" +
-        '<p class="meta"><span dir="ltr">' + esc(fmtSize(a.sizeBytes)) + '</span><i>·</i><span dir="ltr">v' + esc(a.version) + "</span></p>" +
+        '<p class="meta" dir="ltr">' + esc(fmtSize(a.sizeBytes)) + " · v" + esc(a.version) + "</p>" +
         '<a class="dl" href="' + esc(a.apkUrl || "#") + '" aria-label="تحميل ' + esc(a.name) + '">' + svg("dl") + "تحميل</a>" +
       "</article>";
   }

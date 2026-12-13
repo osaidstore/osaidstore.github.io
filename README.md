@@ -1,70 +1,95 @@
-# OSAID store — static front end (round 1: look only)
+# OSAID Store — static front end (design round, no backend)
 
-No build step, no framework, no webfonts. Four code files (~15 KB) plus the app's own
-screenshot images; the page itself makes no request the app records do not ask for.
+Two surfaces over one dataset: the public store and a private admin. No build step,
+no framework, no webfonts, no external requests.
 
 ```
-index.html      markup + inline SVG sprite (download / back arrows)
-styles.css      all styling
-app.js          renders the list and the app page from the data
-data/apps.js    the app records; the only file to touch when adding an app
+index.html      public store
+styles.css      store styling
+app.js          renders the grid and the app page from the data
+data/apps.js    the app records
+data/auth.js    the admin password hash (prototype only)
+auth-lib.js     password check, unlock flag, password change
+unlock.js       the 15-tap gesture and the password sheet on the store
+admin.html      private admin (noindex, never linked from the store)
+admin.css       admin styling (also loaded on demand by the store's password sheet)
+admin.js        gate, app list, add/edit form, password change
 ```
+
+## Reaching the admin
+
+There is no button and no link anywhere on the store. Tapping the word **OSAID Store**
+in the store header 15 times opens a password sheet. The correct password opens
+`admin.html`.
+
+- No visible feedback at all: no line, no counter, no colour change. The word looks
+  exactly like plain text while it is being tapped. The only feedback is a short
+  vibration in his hand, which nobody watching can see.
+- The count resets after 3.5 seconds without a tap, so a stray hand opens nothing.
+- `admin.html` also asks for the password if it is opened directly. Unlocking lasts
+  for the browser tab session, so moving around inside the admin does not re-prompt.
+
+**Demo password: `osaid2026`** — change it from الإعدادات → تغيير كلمة السر.
+
+## How the password is stored right now
+
+`data/auth.js` holds a SHA-256 hash of the password, not the password itself. The check
+runs in the browser (`auth-lib.js`). Changing the password writes a new hash to this
+browser's `localStorage`, so the new password works on that device only; the file's
+default stays the same everywhere else.
+
+This is a curtain, not a lock. Anyone who opens the files can read the code and the
+hash, and the app data is public anyway. With a backend the password is verified on the
+server, no hash ships to the browser, the admin page is only served to a signed-in
+session, and password reset happens by email.
 
 ## The app record
 
-This is deliberately the shape a backend would serve, so the page does not have to be
-redesigned when the admin page and database arrive. No colours, no formatted strings,
-no icon glyphs: every presentation decision is made in `app.js` from these fields.
+One object per app, the shape the admin writes and the database will serve. No colours,
+no formatted strings: every presentation decision is made in `app.js` from these fields.
 
-| field | type | set by admin | notes |
+| field | type | set by | notes |
 |---|---|---|---|
-| `id` | string | auto (slug from name) | used in the app URL `#/app/<id>` |
-| `name` | string | yes | Latin or Arabic; rendered with its own direction |
-| `tagline` | string | yes | one line, clamped to two lines on the card |
-| `description` | string | yes | long text, app page only |
-| `whatsNew` | string[] | yes | optional release notes, app page only |
-| `iconUrl` | string | yes (uploaded icon) | empty = placeholder monogram tile |
-| `screenshots` | string[] | yes (uploaded images) | empty = the screenshots section is not drawn at all, so the page makes no image requests |
-| `apkUrl` | string | yes (uploaded APK) | empty = button does nothing yet |
-| `version` | string | yes | `"1.4"` |
-| `sizeBytes` | number | computed from the APK | UI formats it to `42 MB` |
-| `updatedAt` | string | set on publish | ISO date `2026-12-10`; UI formats it |
-| `published` | boolean | yes | `false` hides it from the public store |
-| `likes` | number | backend | 0 for now, not displayed yet |
-| `downloads` | number | backend (incremented on download) | 0 for now, not displayed yet |
+| `id` | string | auto (slug from name) | used in `#/app/<id>` |
+| `name` | string | admin | Latin or Arabic, rendered in its own direction |
+| `tagline` | string | admin | one line, clamped to two |
+| `description` | string | admin | app page only |
+| `whatsNew` | string[] | admin | one line per change |
+| `iconUrl` | string | admin (upload) | empty = placeholder monogram tile |
+| `screenshots` | string[] | admin (uploads) | empty = no strip, no image requests |
+| `apkUrl` | string | admin (upload) | empty = button does nothing |
+| `version` | string | admin | `"1.4"` |
+| `sizeBytes` | number | computed from the APK | UI formats to `42 MB` |
+| `updatedAt` | string | set on save | ISO date, UI formats to `10 ديسمبر` |
+| `published` | boolean | admin (switch) | `false` = draft, hidden from the store |
+| `likes`, `downloads` | number | backend | 0 for now, not displayed |
 
-Two surfaces, one dataset: the public store reads records where `published` is true;
-the admin page (not built) writes them. Nothing in the page assumes where the records
-come from, so swapping `data/apps.js` for a database read is one function in `app.js`.
+The public store renders records where `published !== false`. The admin renders all of
+them with a published/draft pill. That single flag is the "only he publishes" hook.
 
 ## Screenshots on the app page
 
-A horizontal strip that scrolls sideways (CSS scroll-snap), not a shrunken row: each
-image keeps its own height of 250 px and its real aspect ratio, so a portrait game
-frame and a landscape one both look right, and the next image peeks in from the edge
-so it is obvious there is more. Images are `loading="lazy"` and `decoding="async"`.
-An app with `screenshots: []` renders no strip and requests nothing.
-
-## Language
-
-All UI text and all app text is Modern Standard Arabic. App names stay in Latin where
-the app's name is Latin. Long taglines are clamped to two lines on the card, so a
-one-line tagline is a style choice, not a limit.
+A horizontal strip that scrolls sideways (CSS scroll-snap), each image 250 px tall and
+keeping its own aspect ratio, so portrait and landscape both look right. The next image
+peeks in at the edge as the cue. Images are lazy. An app with no screenshots draws
+nothing and requests nothing.
 
 ## What is placeholder
 
-- Store name `OSAID Store` (his pick) and the tagline under it.
-- All four apps: names, taglines, descriptions, versions, sizes, dates, release notes.
-- The three Rusty City screenshots are generated placeholder frames
-  (`assets/shots/`), not captures from his game. 3 KB each.
-- Icons: monogram tiles derived from the app name, not his real icons.
-- Every download link: the button goes nowhere.
-- `likes` / `downloads` are in the data but not shown.
+- All five app records: names, taglines, descriptions, versions, sizes, dates, notes.
+- Icons are monogram tiles; the three Rusty City screenshots are generated frames.
+- Download links go nowhere.
+- The admin's save and delete only change the in-memory list: reload the page and
+  everything returns to `data/apps.js`. No upload is stored anywhere.
+- The password, as described above.
+- The admin shows a demo draft (`Rusty City 2`) so both states are visible.
 
 ## Not built yet
 
-Hosting (GitHub Pages), the database, the admin page and login, search, real APKs.
+Hosting, the database, real authentication, file storage for icons/screenshots/APKs,
+likes, comments, download counts, search.
 
 ## Preview
 
-Open `index.html` directly, or serve the folder with `python3 -m http.server 8000`.
+Serve the folder (`python3 -m http.server 8000`) or open `index.html` directly. The
+password check needs a secure context: https or localhost, or `file://` in Chrome.

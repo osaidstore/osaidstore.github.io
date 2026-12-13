@@ -77,6 +77,22 @@ window.STORE = {
       published: true,
       likes: 0,
       downloads: 0
+    },
+    {
+      id: "rusty-city-2",
+      name: "Rusty City 2",
+      tagline: "الجزء الثاني، قيد الإنجاز",
+      description: "نسخة قيد العمل: مدينة أكبر وسيارات أكثر. لم يُبنَ ملف التطبيق بعد.",
+      whatsNew: [],
+      iconUrl: "",
+      screenshots: [],
+      apkUrl: "",
+      version: "0.3",
+      sizeBytes: 0,
+      updatedAt: "2026-12-12",
+      published: false,
+      likes: 0,
+      downloads: 0
     }
   ]
 };

@@ -61,8 +61,8 @@ h1{margin:0; font-size:15.5px; font-weight:700; letter-spacing:.07em}
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
   min-height:32px;
 }
-.meta{margin:0; font-size:10.5px; color:var(--faint); display:flex; gap:6px; align-items:center}
-.meta i{font-style:normal; opacity:.5}
+.meta{margin:0; font-size:10.5px; color:var(--faint); direction:ltr; text-align:right}
+
 .dl{
   margin-top:auto; display:flex; align-items:center; justify-content:center; gap:6px;
   height:32px; border-radius:11px; text-decoration:none; font-size:12.5px; font-weight:600;
@@ -113,3 +113,11 @@ h3{margin:0 0 7px; font-size:13px; font-weight:600; color:#c9c9d2}
   border-radius:13px; border:1px solid var(--line); background:#1b1b23;
   scroll-snap-align:center;
 }
+
+/* كلمة OSAID: هدف الضغط الخفي. لا أثر بصري إطلاقاً، فقط منع الوميض والتحديد */
+.brandtext h1{
+  position:relative; display:inline-block; padding-bottom:2px;
+  -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none;
+  -webkit-user-select:none; user-select:none; cursor:default;
+}
+body.locked{overflow:hidden}
