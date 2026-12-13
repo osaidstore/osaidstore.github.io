@@ -330,7 +330,8 @@ function row(a) {
       iconEl(a) +
       '<span class="approw-main">' +
         '<span class="approw-name" dir="auto">' + esc(a.name) + "</span>" +
-        '<span class="approw-meta" dir="ltr">' + esc(fmtSize(a.sizeBytes)) + " · v" + esc(a.version || "—") + "</span>" +
+        '<span class="approw-meta"><span dir="ltr">' + esc(fmtSize(a.sizeBytes)) + " · v" + esc(a.version || "—") + "</span>" +
+          '<span class="dot">·</span><span class="dlc">' + esc((Math.max(0, Math.round(Number(a.downloads) || 0))) + " تحميل") + "</span></span>" +
       "</span>" +
       (published ? '<span class="pill ok">منشور</span>' : '<span class="pill draft">مسودة</span>') +
       svg("chev", "chev") +

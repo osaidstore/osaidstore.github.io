@@ -101,6 +101,267 @@
     }).then(parseRunQuery);
   }
 
+  /* ---------- عدّاد التحميل ---------- */
+  var COMMIT_URL = "https://firestore.googleapis.com/v1/projects/" + cfg.projectId +
+    "/databases/(default)/documents:commit?key=" + encodeURIComponent(cfg.apiKey);
+
+  function bumpDownload(id) {
+    if (!id) return;
+    try {
+      fetch(COMMIT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          writes: [{
+            transform: {
+              document: "projects/" + cfg.projectId + "/databases/(default)/documents/" + COLL + "/" + id,
+              fieldTransforms: [{ fieldPath: "downloads", increment: { integerValue: "1" } }]
+            }
+          }]
+        }),
+        keepalive: true
+      }).catch(function (e) {
+        if (window.console) console.warn("download count not recorded:", e);
+      });
+    } catch (e) {}
+  }
+  function fmtCount(n) {
+    var v = Number(n);
+    return (isFinite(v) && v > 0 ? Math.round(v) : 0) + " تحميل";
+  }
+
+  /* ---------- التقييم والتعليقات ---------- */
+  var DOCS = "https://firestore.googleapis.com/v1/projects/" + cfg.projectId +
+    "/databases/(default)/documents";
+  var PARENT = "projects/" + cfg.projectId + "/databases/(default)/documents/" + COLL + "/";
+
+  function newId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+  /* صيغة العدد العربية: 1 و2 بلا رقم، 3-10 جمع قلة، 11+ تمييز مفرد */
+  function arCount(n, one, two, few, many) {
+    n = Number(n) || 0;
+    if (n === 1) return one;
+    if (n === 2) return two;
+    if (n >= 3 && n <= 10) return n + " " + few;
+    return n + " " + many;
+  }
+  function ago(iso) {
+    var t = Date.parse(iso || "");
+    if (!t) return "";
+    var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 60) return "الآن";
+    var m = Math.round(s / 60);
+    if (m < 60) return "قبل " + arCount(m, "دقيقة", "دقيقتين", "دقائق", "دقيقة");
+    var h = Math.round(m / 60);
+    if (h < 24) return "قبل " + arCount(h, "ساعة", "ساعتين", "ساعات", "ساعة");
+    var d = Math.round(h / 24);
+    if (d < 30) return "قبل " + arCount(d, "يوم", "يومين", "أيام", "يوماً");
+    return fmtDate(iso);
+  }
+  function starsRow(n) {
+    var out = "";
+    for (var i = 1; i <= 5; i++) out += '<span class="star' + (i <= n ? " on" : "") + '">' + svg("star") + "</span>";
+    return out;
+  }
+  function rateBlock(a) {
+    var mine = 0;
+    try { mine = Number(localStorage.getItem("osaid-rate-" + a.id)) || 0; } catch (e) {}
+    var btns = "";
+    for (var i = 1; i <= 5; i++) {
+      btns += '<button type="button" class="starbtn' + (mine && i <= mine ? " on" : "") + '" data-v="' + i +
+        '" aria-label="' + i + ' من 5">' + svg("star") + "</button>";
+    }
+    return '<section class="rate" id="rateBox" data-app="' + esc(a.id) + '">' +
+      '<div class="rate-top">' +
+        '<div class="rate-score"><b id="rateAvg">—</b><div class="rate-stars" id="rateStars">' + starsRow(0) + "</div></div>" +
+        '<div class="rate-n" id="rateN"></div>' +
+      "</div>" +
+      '<div class="rate-mine">' +
+        '<span class="rate-lbl">قيّم التطبيق</span>' +
+        '<div class="rate-tap' + (mine ? " done" : "") + '" id="rateTap">' + btns + "</div>" +
+      "</div>" +
+      '<p class="rate-note" id="rateNote" hidden></p>' +
+    "</section>";
+  }
+  function commentsBlock(a) {
+    return '<section class="cmts" id="cmtBox" data-app="' + esc(a.id) + '">' +
+      '<h3>التعليقات <span id="cmtN"></span></h3>' +
+      '<ul class="cmt-list" id="cmtList"><li class="cmt empty">جارٍ التحميل…</li></ul>' +
+      '<form class="cmt-form" id="cmtForm">' +
+        '<input id="cmtName" maxlength="40" placeholder="اسمك (اختياري)" autocomplete="nickname">' +
+        '<textarea id="cmtText" maxlength="300" rows="3" placeholder="اكتب تعليقك"></textarea>' +
+        '<div class="cmt-foot"><span class="cmt-left" id="cmtLeft">0/300</span>' +
+          '<button type="submit" class="cmt-send" id="cmtSend">نشر</button></div>' +
+        '<p class="cmt-err" id="cmtErr" hidden></p>' +
+      "</form>" +
+    "</section>";
+  }
+
+  function paintRating(avg, n) {
+    var avgEl = document.getElementById("rateAvg");
+    var nEl = document.getElementById("rateN");
+    var stEl = document.getElementById("rateStars");
+    if (!avgEl || !nEl || !stEl) return;
+    if (n > 0) {
+      avgEl.textContent = avg.toFixed(1);
+      nEl.textContent = arCount(n, "تقييم واحد", "تقييمان", "تقييمات", "تقييماً");
+      stEl.innerHTML = starsRow(Math.round(avg));
+    } else {
+      avgEl.textContent = "—";
+      nEl.textContent = "لا توجد تقييمات بعد";
+      stEl.innerHTML = starsRow(0);
+    }
+  }
+  function loadRating(appId) {
+    var body = {
+      structuredAggregationQuery: {
+        structuredQuery: { from: [{ collectionId: "ratings" }] },
+        aggregations: [
+          { count: {}, alias: "n" },
+          { avg: { field: { fieldPath: "stars" } }, alias: "avg" }
+        ]
+      },
+      parent: PARENT + appId
+    };
+    return fetch(DOCS + ":runAggregationQuery?key=" + encodeURIComponent(cfg.apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store"
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var box0 = document.getElementById("rateBox");
+      if (!j || !j[0] || !j[0].result) { if (box0) box0.hidden = true; return; }
+      var f = j[0].result.aggregateFields || {};
+      var n = f.n ? Number(f.n.integerValue || f.n.doubleValue || 0) : 0;
+      var avg = f.avg ? Number(f.avg.doubleValue || f.avg.integerValue || 0) : 0;
+      var box = document.getElementById("rateBox");
+      if (box && box.getAttribute("data-app") === appId) paintRating(avg, n);
+    }).catch(function () {
+      var box1 = document.getElementById("rateBox");
+      if (box1) box1.hidden = true;
+    });
+  }
+  function paintComments(items) {
+    var list = document.getElementById("cmtList");
+    var nEl = document.getElementById("cmtN");
+    if (nEl) nEl.textContent = items.length ? "(" + items.length + ")" : "";
+    if (!list) return;
+    if (!items.length) {
+      list.innerHTML = '<li class="cmt empty">لا توجد تعليقات بعد. كن أول من يعلّق.</li>';
+      return;
+    }
+    list.innerHTML = items.slice(0, 20).map(function (c) {
+      var nm = String(c.name || "").trim() || "زائر";
+      return '<li class="cmt"><div class="cmt-top"><b dir="auto">' + esc(nm) + "</b>" +
+        "<span>" + esc(ago(c.createTime)) + "</span></div>" +
+        '<p dir="auto">' + esc(c.text) + "</p></li>";
+    }).join("");
+  }
+  function loadComments(appId) {
+    return fetch(DOCS + "/" + COLL + "/" + encodeURIComponent(appId) + "/comments?pageSize=50&key=" + encodeURIComponent(cfg.apiKey), { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("read"); return r.json(); })
+      .then(function (j) {
+        var items = (j.documents || []).map(function (d) {
+          var f = d.fields || {};
+          return {
+            name: f.name ? (f.name.stringValue || "") : "",
+            text: f.text ? (f.text.stringValue || "") : "",
+            createTime: d.createTime || ""
+          };
+        }).sort(function (x, y) { return String(y.createTime).localeCompare(String(x.createTime)); });
+        paintComments(items);
+      }).catch(function () {
+        var box = document.getElementById("cmtBox");
+        if (box) box.hidden = true;
+      });
+  }
+  function loadSocial(a) {
+    loadRating(a.id);
+    loadComments(a.id);
+  }
+  function sendRating(appId, stars) {
+    return fetch(DOCS + "/" + COLL + "/" + encodeURIComponent(appId) + "/ratings?documentId=" +
+      encodeURIComponent(newId()) + "&key=" + encodeURIComponent(cfg.apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { stars: { integerValue: String(stars) } } })
+    });
+  }
+  function sendComment(appId, name, text) {
+    return fetch(DOCS + "/" + COLL + "/" + encodeURIComponent(appId) + "/comments?documentId=" +
+      encodeURIComponent(newId()) + "&key=" + encodeURIComponent(cfg.apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: { name: { stringValue: name }, text: { stringValue: text } } })
+    });
+  }
+
+  function wireSocial(a) {
+    var tap = document.getElementById("rateTap");
+    var note = document.getElementById("rateNote");
+    if (tap) {
+      tap.addEventListener("click", function (e) {
+        var b = e.target.closest ? e.target.closest(".starbtn") : null;
+        if (!b || tap.classList.contains("done")) return;
+        var v = Number(b.getAttribute("data-v"));
+        sendRating(a.id, v).then(function (r) {
+          if (r && r.ok) {
+            try { localStorage.setItem("osaid-rate-" + a.id, String(v)); } catch (err) {}
+            tap.classList.add("done");
+            var btns = tap.querySelectorAll(".starbtn");
+            for (var i = 0; i < btns.length; i++) btns[i].classList.toggle("on", i < v);
+            if (note) { note.textContent = "شكراً، سجّلنا تقييمك."; note.hidden = false; }
+            loadRating(a.id);
+          } else if (note) {
+            note.textContent = "تعذّر إرسال التقييم. أعد المحاولة.";
+            note.hidden = false;
+          }
+        }).catch(function () {
+          if (note) { note.textContent = "تعذّر إرسال التقييم. تحقّق من الاتصال."; note.hidden = false; }
+        });
+      });
+    }
+    var form = document.getElementById("cmtForm");
+    if (form) {
+      var ta = document.getElementById("cmtText");
+      var left = document.getElementById("cmtLeft");
+      if (ta) ta.addEventListener("input", function () { left.textContent = ta.value.length + "/300"; });
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var err = document.getElementById("cmtErr");
+        var send = document.getElementById("cmtSend");
+        var text = ta.value.trim();
+        var name = (document.getElementById("cmtName").value || "").trim().slice(0, 40);
+        if (text.length < 2) {
+          err.textContent = "اكتب تعليقاً أولاً.";
+          err.hidden = false;
+          return;
+        }
+        err.hidden = true;
+        send.disabled = true;
+        send.textContent = "…";
+        sendComment(a.id, name, text.slice(0, 300)).then(function (r) {
+          send.disabled = false;
+          send.textContent = "نشر";
+          if (r && r.ok) {
+            ta.value = "";
+            left.textContent = "0/300";
+            loadComments(a.id);
+          } else {
+            err.textContent = "تعذّر نشر التعليق. أعد المحاولة.";
+            err.hidden = false;
+          }
+        }).catch(function () {
+          send.disabled = false;
+          send.textContent = "نشر";
+          err.textContent = "تعذّر النشر. تحقّق من الاتصال.";
+          err.hidden = false;
+        });
+      });
+    }
+  }
+
   /* ---------- عرض ---------- */
   function iconEl(a, cls) {
     if (a.iconUrl) {
@@ -120,8 +381,9 @@
           '<h2 class="name" dir="auto">' + esc(a.name) + "</h2>" +
           '<p class="tag" dir="auto">' + esc(a.tagline) + "</p>" +
         "</a>" +
-        '<p class="meta" dir="ltr">' + esc(fmtSize(a.sizeBytes)) + " · v" + esc(a.version) + "</p>" +
-        '<a class="dl" href="' + esc(a.apkUrl || "#") + '"' + (a.apkUrl ? " download" : "") + ' aria-label="تحميل ' + esc(a.name) + '">' +
+        '<p class="meta"><span dir="ltr">' + esc(fmtSize(a.sizeBytes)) + " · v" + esc(a.version) + "</span>" +
+          '<span class="dot">·</span><span class="dlc">' + esc(fmtCount(a.downloads)) + "</span></p>" +
+        '<a class="dl" data-app="' + esc(a.id) + '" href="' + esc(a.apkUrl || "#") + '"' + (a.apkUrl ? " download" : "") + ' aria-label="تحميل ' + esc(a.name) + '">' +
           svg("dl") + "تحميل</a>" +
       "</article>";
   }
@@ -149,6 +411,7 @@
         '<li><b dir="ltr">' + esc(fmtSize(a.sizeBytes)) + "</b><span>الحجم</span></li>" +
         '<li><b dir="ltr">v' + esc(a.version) + "</b><span>الإصدار</span></li>" +
         "<li><b>" + esc(fmtDate(a.updatedAt)) + "</b><span>آخر تحديث</span></li>" +
+        "<li><b>" + esc(String(Math.max(0, Math.round(Number(a.downloads) || 0)))) + "</b><span>تحميل</span></li>" +
       "</ul>";
     var news = (a.whatsNew && a.whatsNew.length)
       ? '<h3>الجديد في هذا الإصدار</h3><ul class="news">' +
@@ -159,11 +422,13 @@
         '<div><h2 class="hero-name" dir="auto">' + esc(a.name) + "</h2>" +
         '<p class="hero-tag" dir="auto">' + esc(a.tagline) + "</p></div></div>" +
       facts +
-      '<a class="dl-big" href="' + esc(a.apkUrl || "#") + '"' + (a.apkUrl ? " download" : "") + ">" + svg("dl") +
+      '<a class="dl-big" data-app="' + esc(a.id) + '" href="' + esc(a.apkUrl || "#") + '"' + (a.apkUrl ? " download" : "") + ">" + svg("dl") +
         "<span>تحميل</span><span class=\"sz\" dir=\"ltr\">" + esc(fmtSize(a.sizeBytes)) + "</span></a>" +
       shots(a) +
       '<h3>الوصف</h3><p class="body" dir="auto">' + esc(a.description) + "</p>" +
-      news;
+      news +
+      rateBlock(a) +
+      commentsBlock(a);
   }
 
   function skeleton() {
@@ -186,6 +451,7 @@
     if (m && !a && !apps.length) { view.innerHTML = skeleton(); return; }
     if (m && !a) { location.hash = "#/"; return; }
     view.innerHTML = a ? detailView(a) : listView();
+    if (a) { wireSocial(a); loadSocial(a); }
   }
 
   function boot() {
@@ -202,6 +468,14 @@
 
   view.addEventListener("click", function (e) {
     if (e.target && e.target.id === "retry") boot();
+  });
+
+  /* أي ضغطة على زر تحميل تزيد العدّاد واحداً. لا نمنع التحميل أبداً:
+     الطلب كيمشي مع الصفحة (keepalive) والرابط كيتفتح عادي، وإلا فشل
+     العدّاد التحميل كيكمل والرقم غير ما كيزيدش. */
+  document.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[data-app]") : null;
+    if (a) bumpDownload(a.getAttribute("data-app"));
   });
   window.addEventListener("hashchange", render);
   boot();
