@@ -266,6 +266,8 @@
       stEl.innerHTML = starsRow(0);
     }
   }
+  /* المتوسط والعدد: نحاول استعلام التجميع، وإن رفضته القواعد نقرأ
+     التقييمات ونحسب المتوسط في الصفحة. */
   function loadRating(appId) {
     var body = {
       structuredAggregationQuery: {
@@ -282,19 +284,42 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       cache: "no-store"
-    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-      var box0 = document.getElementById("rateBox");
-      if (!j || !j[0] || !j[0].result) { if (box0) box0.hidden = true; return; }
+    }).then(function (r) {
+      if (!r.ok) throw new Error("agg");
+      return r.json();
+    }).then(function (j) {
+      if (!j || !j[0] || !j[0].result) throw new Error("agg-empty");
       var f = j[0].result.aggregateFields || {};
       var n = f.n ? Number(f.n.integerValue || f.n.doubleValue || 0) : 0;
       var avg = f.avg ? Number(f.avg.doubleValue || f.avg.integerValue || 0) : 0;
       var box = document.getElementById("rateBox");
       if (box && box.getAttribute("data-app") === appId) paintRating(avg, n);
     }).catch(function () {
-      var box1 = document.getElementById("rateBox");
-      if (box1) box1.hidden = true;
+      return loadRatingByList(appId);
     });
   }
+  function loadRatingByList(appId) {
+    return fetch(DOCS + "/" + COLL + "/" + encodeURIComponent(appId) + "/ratings?pageSize=500&key=" +
+        encodeURIComponent(cfg.apiKey), { cache: "no-store" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("list");
+        return r.json();
+      }).then(function (j) {
+        var docs = j.documents || [];
+        var n = 0, sum = 0;
+        for (var i = 0; i < docs.length; i++) {
+          var st = docs[i].fields && docs[i].fields.stars;
+          var v = st ? Number(st.integerValue || st.doubleValue || 0) : 0;
+          if (v >= 1 && v <= 5) { n++; sum += v; }
+        }
+        var box = document.getElementById("rateBox");
+        if (box && box.getAttribute("data-app") === appId) paintRating(n ? sum / n : 0, n);
+      }).catch(function () {
+        var box1 = document.getElementById("rateBox");
+        if (box1) box1.hidden = true;
+      });
+  }
+
   function paintComments(items) {
     var list = document.getElementById("cmtList");
     var nEl = document.getElementById("cmtN");
