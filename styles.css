@@ -101,7 +101,7 @@ h1{margin:0; font-size:15.5px; font-weight:700; letter-spacing:.07em}
 .dl-big .sz{font-weight:600;opacity:.85;font-size:13.5px}
 .dl-big svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 h3{margin:0 0 7px; font-size:13px; font-weight:600; color:#c9c9d2}
-.body{margin:0 0 19px; font-size:13px; line-height:1.65; color:#c3c3cc}
+.body{margin:0 0 19px; font-size:13px; line-height:1.65; color:#c3c3cc; white-space:pre-wrap; overflow-wrap:break-word}
 .news{margin:0 0 19px; padding-inline-start:17px; font-size:12.5px; line-height:1.75; color:#c3c3cc}
 .foot{margin:26px 0 0; text-align:center; font-size:10.5px; color:var(--faint)}
 
