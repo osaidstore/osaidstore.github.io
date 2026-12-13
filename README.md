@@ -68,20 +68,51 @@ One document per app in `apps`, id = slug of the name.
 | `status` | string | `"published"` or `"draft"` — the field the rules read |
 | `likes`, `downloads` | number | carried in the record, not displayed yet |
 
-## Uploads: links for now
+## Uploads
 
-Firebase Storage needs the paid Blaze plan with a card, so the admin takes **URLs** for
-the icon, the screenshots and the APK. The picker buttons are still there; using one
-explains that uploads are not available yet and points at the URL field. Nothing is
-silently dropped.
+Pictures and APKs go from his phone straight into the repo that serves the site, through
+GitHub's Contents API. No Storage, no third party, no server.
 
-One-tap upload later needs either Blaze + a card (Storage, with rules scoped to his uid),
-or a free image host for the images plus GitHub release assets for the APK. The form
-would gain a real upload button that writes the returned URL into the same fields, so
-nothing else on the page changes.
+- **Pictures** are resized in the browser before they leave the phone (icon to 512 px,
+  screenshots to 900 px, JPEG) and written to `assets/uploads/`. A 3 MB camera photo
+  becomes about 150 KB.
+- **APKs** are written to `apps/`. The Contents API takes base64, so the request body is
+  about a third larger than the file, and GitHub warns above 50 MB per file and blocks
+  at 100 MB. The form caps direct upload at 70 MB and says so plainly; above that the
+  URL field is the way.
+- Every upload shows the file name, a percentage, megabytes done of total, and a cancel
+  button. The APK box also carries one amber line above the bar: stay on Wi-Fi for big
+  files, and closing the page cancels the upload. A failure keeps the file selected and offers a retry, with a message for each
+  case: bad token, no write permission, too big, connection dropped.
+- The stored URL is the Pages URL (`https://osaidstore.github.io/…`). GitHub rebuilds
+  Pages after the commit, so a fresh file answers 404 for up to about a minute; the form
+  says that next to the finished upload.
+- The URL field beside every upload stays, for anything he already has a link to.
+
+### Where the token lives
+
+Not in the repo, not in the page, not in `localStorage`. The admin reads it after the
+Firebase sign-in from one Firestore document, `config/github`, field `token`, and keeps
+it in memory for that page session only. It is sent only to `api.github.com`.
+
+The rule that makes this safe, and that the Firebase side owns:
+
+```
+match /config/{docId} {
+  allow get: if request.auth != null && request.auth.uid == "<his uid>";
+  allow list, write: if false;
+}
+```
+
+`get` and not `read`: `read` includes `list`, which would let a signed-in session
+enumerate the collection.
+
+If the document is missing or unreadable, the form says uploading is off and every URL
+field still works, so a broken token never blocks publishing.
 
 ## What is still open
 
+- **Uploads need the `config/github` document** described above, and the rule beside it.
 - **Drafts need a read rule.** The admin lists the whole collection; if the rules only
   allow reading `status == "published"` (even for him), the admin falls back to the
   published list and shows a warning instead of the drafts. Adding

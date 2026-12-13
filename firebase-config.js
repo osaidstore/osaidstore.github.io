@@ -9,3 +9,16 @@ window.STORE_FB = {
   appId: "1:241452291041:web:328616413570cc82c5b8a0"
 };
 window.STORE_COLLECTION = "apps";
+
+/* مستودع الموقع على GitHub: الرفع من لوحة التحكم يكتب هنا مباشرة.
+   الرمز (token) لا يوجد في هذا الملف: يُدخل مرة واحدة في لوحة التحكم
+   ويُحفظ في متصفح صاحب المتجر وحده. */
+window.STORE_GH = {
+  owner: "osaidstore",
+  repo: "osaidstore.github.io",
+  branch: "main",
+  pagesBase: "https://osaidstore.github.io",
+  imgDir: "assets/uploads",
+  apkDir: "apps",
+  maxApkMB: 70
+};
