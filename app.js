@@ -181,9 +181,80 @@
       keepalive: true
     });
   }
-  /* كل ضغطة تحميل: نزيد الرقم على الشاشة فوراً، ونرسل الطلب مع الصفحة
-     (keepalive) حتى لا يقطعه الانتقال إلى الملف، ثم نصحّح الرقم من
-     الخادم. التحميل نفسه لا يُمنع أبداً. */
+  /* العدّاد ما كيحسبش الضغطة: نتأكد أولاً أن الملف كاين فعلاً (طلب Range
+     صغير على رابط الـAPK)، وإلا نرفضو ونگولو للمستخدم. */
+  function apkLooksReal(url) {
+    var accept = function (r) {
+      if (r.status !== 200 && r.status !== 206) throw new Error("status " + r.status);
+      var ct = String(r.headers.get("content-type") || "").toLowerCase();
+      /* صفحة خطأ HTML ماشي ملف: نرفضو */
+      if (ct.indexOf("text/html") !== -1) throw new Error("html");
+      return { status: r.status, type: ct };
+    };
+    var drop = function (r) {
+      try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) {}
+    };
+    return fetch(url, { method: "GET", headers: { Range: "bytes=0-1" }, cache: "no-store", redirect: "follow" })
+      .then(function (r) { var o = accept(r); drop(r); return o; })
+      .catch(function () {
+        /* بعض الوسطاء كيرفضو Range: HEAD طلب بسيط وكافي */
+        return fetch(url, { method: "HEAD", cache: "no-store", redirect: "follow" }).then(accept);
+      });
+  }
+  function dlToast(msg) {
+    var el = document.getElementById("dlToast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "dlToast";
+      el.className = "cmt-err";
+      el.setAttribute("dir", "rtl");
+      el.setAttribute("role", "alert");
+      el.style.cssText = "position:fixed;left:12px;right:12px;bottom:16px;z-index:60;text-align:center;" +
+        "background:#2a1416;border:1px solid #6b3237;border-radius:12px;padding:10px 14px;font-size:13px;color:#ffc9c9;" +
+        "box-shadow:0 6px 24px rgba(0,0,0,.45)";
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.hidden = true; }, 4500);
+  }
+  /* التحميل الحقيقي كيتسلم للمتصفح من بعد ما نتأكد من الملف */
+  function handOff(url) {
+    var a = document.createElement("a");
+    a.href = url;
+    a.setAttribute("download", "");
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 1500);
+  }
+  var dlBusy = {};
+  var dlLast = {};
+  function startDownload(anchor) {
+    var id = anchor.getAttribute("data-app");
+    var url = anchor.getAttribute("href");
+    if (!id || !url || url === "#") return;
+    if (dlBusy[id]) return;
+    /* ضغطتان بسرعة على نفس الزر: التحميل كيمشي، والعدّاد كيزيد مرة وحدة */
+    var now = Date.now();
+    var dup = dlLast[id] && now - dlLast[id] < 2500;
+    dlLast[id] = now;
+    dlBusy[id] = true;
+    anchor.style.opacity = ".65";
+    apkLooksReal(url).then(function () {
+      dlBusy[id] = false;
+      anchor.style.opacity = "";
+      handOff(url);
+      if (!dup) bumpDownload(id);
+    }).catch(function () {
+      dlBusy[id] = false;
+      anchor.style.opacity = "";
+      dlToast("تعذّر بدء التحميل. تحقّق من اتصالك وحاول مرة أخرى.");
+    });
+  }
+  /* الزيادة كتوقع غير من بعد ما يبدا التحميل الحقيقي، وكتتصحح من الخادم */
   function bumpDownload(id) {
     if (!id) return;
     var app = byId(id);
@@ -572,12 +643,16 @@
     if (e.target && e.target.id === "retry") boot();
   });
 
-  /* أي ضغطة على زر تحميل تزيد العدّاد واحداً. لا نمنع التحميل أبداً:
-     الطلب كيمشي مع الصفحة (keepalive) والرابط كيتفتح عادي، وإلا فشل
-     العدّاد التحميل كيكمل والرقم غير ما كيزيدش. */
+  /* زر التحميل: نوقفو الفتح المباشر، نتأكدو من الملف، من بعد نسلّمو
+     التحميل للمتصفح ونزيدو العدّاد. النقر بمفتاح ولا بيمين كيتخلى عليه. */
   document.addEventListener("click", function (e) {
     var a = e.target && e.target.closest ? e.target.closest("a[data-app]") : null;
-    if (a) bumpDownload(a.getAttribute("data-app"));
+    if (!a || e.defaultPrevented) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (e.button && e.button !== 0)) return;
+    var href = a.getAttribute("href");
+    if (!href || href === "#") return;
+    e.preventDefault();
+    startDownload(a);
   });
   window.addEventListener("hashchange", function () { render(); refreshCounts(); });
   /* العودة إلى الصفحة من التحميل أو من خلفية الهاتف: نقرأ الأعداد من جديد */
