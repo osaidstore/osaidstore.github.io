@@ -22,3 +22,11 @@ window.STORE_GH = {
   apkDir: "apps",
   maxApkMB: 70
 };
+
+/* تخزين ملفات الناس (Supabase Storage): مشروع osaid-store-uploads.
+   المفتاح هنا publishable، علني بطبيعته؛ الحماية في سياسات الـbucket. */
+window.STORE_UPLOAD = {
+  url: "https://jhtdbdiforishfcgllxt.supabase.co",
+  key: "sb_publishable_BTVm_nFp1VnRe3Bl8GA0fg_0DxNcRhN",
+  bucket: "submissions"
+};
