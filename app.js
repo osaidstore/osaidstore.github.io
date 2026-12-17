@@ -565,6 +565,7 @@
         '<p class="state-sub">ستظهر هنا التطبيقات التي ينشرها صاحب المتجر.</p></div>';
     }
     return followBand() +
+      '<a class="share" href="#/upload"><b>عندك تطبيق؟</b><span>شاركو مع الناس فـ المتجر</span></a>' +
       '<div class="sec"><h2>التطبيقات</h2><span>' + apps.length + " تطبيقات</span></div>" +
       '<div class="grid">' + apps.map(card).join("") + "</div>";
   }
@@ -618,7 +619,249 @@
       '<button class="retry" id="retry">إعادة المحاولة</button></div>';
   }
 
+
+  /* ---------- مشاركة تطبيق: رفع من التيليفون ---------- */
+  /* إعدادات التخزين كتجي من firebase-config.js (window.STORE_UPLOAD).
+     بلا إعدادات، الصفحة كتبان ولكن الرفع كيقول ما تفعّلش. */
+  var UP = window.STORE_UPLOAD || null;
+  var upPicked = { apk: null, icon: null };
+  var UP_MAX_APK = 50 * 1048576;
+  var UP_WARN_APK = 20 * 1048576;
+  var UP_MAX_ICON = 2 * 1048576;
+
+  function upBase() { return String((UP && UP.url) || "").replace(/\/+$/, ""); }
+
+  function uploadView() {
+    return '<a class="back" href="#/">' + svg("back") + "رجوع</a>" +
+      '<div class="sec"><h2>شارك تطبيقك</h2><span>دقيقة وحدة</span></div>' +
+      '<p class="up-lead">اختار ملف التطبيق من التيليفون، زيد صورة الغلاف وسمّيه. كنشوفوه قبل ما يبان فـ المتجر.</p>' +
+      '<form id="upForm" class="up-form" novalidate>' +
+        '<button type="button" class="up-pick" id="pickApk">' +
+          '<span class="up-ic">' + svg("dl") + "</span>" +
+          "<b>ملف التطبيق</b><small id=" + '"apkName"' + ">.apk · حتى 50 MB</small>" +
+        "</button>" +
+        '<input type="file" id="fApk" accept=".apk,application/vnd.android.package-archive" hidden>' +
+        '<button type="button" class="up-pick" id="pickIcon">' +
+          '<span class="up-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17.5 9.5 13l3.5 3 2.5-2 4 4"/></svg></span>' +
+          "<b>صورة الغلاف</b><small id=" + '"iconName"' + ">PNG ولا JPG · حتى 2 MB</small>" +
+        "</button>" +
+        '<input type="file" id="fIcon" accept="image/*" hidden>' +
+        '<label class="up-field"><span>اسم التطبيق</span>' +
+          '<input id="upName" maxlength="40" placeholder="مثال: آلة حاسبة" autocomplete="off"></label>' +
+        '<label class="up-field"><span>سطر واحد عليه</span>' +
+          '<input id="upTag" maxlength="90" placeholder="شنو كيدير التطبيق؟" autocomplete="off"></label>' +
+        '<label class="up-field"><span>وصف (اختياري)</span>' +
+          '<textarea id="upDesc" maxlength="600" rows="3" placeholder="تفاصيل أكثر، بجملة ولا جوج"></textarea></label>' +
+        '<input type="text" id="upWeb" class="up-hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
+        '<button type="submit" class="dl-big up-send" id="upSend"><span>رفع التطبيق</span></button>' +
+        '<div class="up-bar" id="upBar" hidden><i id="upBarFill"></i></div>' +
+        '<p class="up-msg" id="upMsg" hidden></p>' +
+      "</form>";
+  }
+
+  function upMsg(text, ok) {
+    var el = document.getElementById("upMsg");
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    el.className = "up-msg" + (ok ? " ok" : " bad");
+  }
+  function upProgress(pct) {
+    var bar = document.getElementById("upBar"), fill = document.getElementById("upBarFill");
+    if (!bar || !fill) return;
+    bar.hidden = false;
+    fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+  }
+  function fmtMB(n) { return (n / 1048576).toFixed(n > 10485760 ? 0 : 1) + " MB"; }
+
+  /* أول 4 بايت من الملف: ZIP كيبدا بـPK، وأي حاجة أخرى ماشي APK */
+  function looksLikeApk(file) {
+    return file.slice(0, 4).arrayBuffer().then(function (b) {
+      var u = new Uint8Array(b);
+      return u.length === 4 && u[0] === 0x50 && u[1] === 0x4b &&
+        ((u[2] === 0x03 && u[3] === 0x04) || (u[2] === 0x05 && u[3] === 0x06));
+    });
+  }
+  function sha256Hex(file) {
+    if (!window.crypto || !crypto.subtle) return Promise.resolve("");
+    return file.arrayBuffer().then(function (buf) {
+      return crypto.subtle.digest("SHA-256", buf);
+    }).then(function (h) {
+      var out = "", v = new Uint8Array(h);
+      for (var i = 0; i < v.length; i++) out += ("0" + v[i].toString(16)).slice(-2);
+      return out;
+    }).catch(function () { return ""; });
+  }
+  /* رفع واحد إلى التخزين، مع نسبة التقدم */
+  function upPut(path, blob, type, onProgress) {
+    return new Promise(function (res, rej) {
+      if (!UP || !UP.url || !UP.key || !UP.bucket) return rej(new Error("no-storage"));
+      var x = new XMLHttpRequest();
+      x.open("POST", upBase() + "/storage/v1/object/" + UP.bucket + "/" + path);
+      x.setRequestHeader("Authorization", "Bearer " + UP.key);
+      x.setRequestHeader("apikey", UP.key);
+      x.setRequestHeader("x-upsert", "false");
+      x.setRequestHeader("content-type", type || "application/octet-stream");
+      if (x.upload) x.upload.onprogress = function (e) {
+        if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total);
+      };
+      x.onload = function () {
+        if (x.status >= 200 && x.status < 300) res(upBase() + "/storage/v1/object/public/" + UP.bucket + "/" + path);
+        else rej(new Error("http-" + x.status));
+      };
+      x.onerror = function () { rej(new Error("network")); };
+      x.send(blob);
+    });
+  }
+  /* صورة الغلاف: نكبرها لـ900px ونصغّرها JPEG قبل الرفع */
+  function shrinkImage(file, maxSide, quality) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight;
+        var k = Math.min(1, maxSide / Math.max(w, h));
+        var c = document.createElement("canvas");
+        c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? res(b) : rej(new Error("image")); }, "image/jpeg", quality || 0.86);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error("image")); };
+      img.src = url;
+    });
+  }
+  function upSlug(text) {
+    return String(text || "app").toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, "-")
+      .replace(/^-+|-+$/g, "").slice(0, 40) || "app";
+  }
+  function submitSubmission(rec) {
+    var url = "https://firestore.googleapis.com/v1/projects/" + cfg.projectId +
+      "/databases/(default)/documents/submissions?key=" + encodeURIComponent(cfg.apiKey);
+    var f = {
+      name: { stringValue: rec.name },
+      tagline: { stringValue: rec.tagline },
+      description: { stringValue: rec.description },
+      sizeBytes: { integerValue: String(rec.sizeBytes) },
+      apkUrl: { stringValue: rec.apkUrl },
+      apkPath: { stringValue: rec.apkPath },
+      iconUrl: { stringValue: rec.iconUrl },
+      iconPath: { stringValue: rec.iconPath },
+      sha256: { stringValue: rec.sha256 },
+      status: { stringValue: "pending" },
+      createdAt: { stringValue: new Date().toISOString() }
+    };
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: f })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http-" + r.status);
+      return r.json();
+    });
+  }
+
+  function wireUpload() {
+    var fApk = document.getElementById("fApk"), fIcon = document.getElementById("fIcon");
+    var btnApk = document.getElementById("pickApk"), btnIcon = document.getElementById("pickIcon");
+    if (!fApk || !btnApk) return;
+    btnApk.addEventListener("click", function () { fApk.click(); });
+    btnIcon.addEventListener("click", function () { fIcon.click(); });
+    fApk.addEventListener("change", function () {
+      var f = fApk.files && fApk.files[0];
+      if (!f) return;
+      var label = document.getElementById("apkName");
+      if (!/\.apk$/i.test(f.name)) { upPicked.apk = null; label.textContent = "خاصو يكون ملف .apk"; return; }
+      if (f.size > UP_MAX_APK) { upPicked.apk = null; label.textContent = "كبير بزاف · " + fmtMB(f.size); return; }
+      looksLikeApk(f).then(function (ok) {
+        if (!ok) { upPicked.apk = null; label.textContent = "هاد الملف ماشي APK صحيح"; return; }
+        upPicked.apk = f;
+        label.textContent = f.name + " · " + fmtMB(f.size) + (f.size > UP_WARN_APK ? " · بيانات كثيرة" : "");
+        if (f.size > UP_WARN_APK) upMsg("الملف " + fmtMB(f.size) + ". إلا كنتي ماشي فـ wifi، الرفع غادي ياخد من البيانات ديالك.", true);
+        else { var m = document.getElementById("upMsg"); if (m) m.hidden = true; }
+      });
+    });
+    fIcon.addEventListener("change", function () {
+      var f = fIcon.files && fIcon.files[0];
+      var label = document.getElementById("iconName");
+      if (!f) return;
+      if (f.size > UP_MAX_ICON) { upPicked.icon = null; label.textContent = "الصورة كبيرة · حتى 2 MB"; return; }
+      upPicked.icon = f;
+      label.textContent = f.name;
+    });
+
+    var form = document.getElementById("upForm");
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var name = (document.getElementById("upName").value || "").trim();
+      var tag = (document.getElementById("upTag").value || "").trim();
+      var desc = (document.getElementById("upDesc").value || "").trim();
+      /* فخ السبام: إلا تعمّر، ما كنصيفطو والو وكنبينو نفس رسالة النجاح */
+      if ((document.getElementById("upWeb").value || "").trim()) {
+        upMsg("توصّل الطلب. غادي يبان فـ المتجر من بعد المراجعة.", true);
+        return;
+      }
+      if (!upPicked.apk) return upMsg("اختار ملف التطبيق (APK) الأول.", false);
+      if (name.length < 2) return upMsg("سمّي التطبيق.", false);
+      if (tag.length < 10) return upMsg("كتب سطر واحد على التطبيق (10 حروف على الأقل).", false);
+      if (!UP) return upMsg("الرفع مازال ما تفعّلش. عاود من بعد شوية.", false);
+
+      var send = document.getElementById("upSend");
+      send.disabled = true;
+      var stamp = Date.now().toString(36);
+      var slug = upSlug(name);
+      var iconPromise = upPicked.icon
+        ? shrinkImage(upPicked.icon, 900, 0.86).then(function (blob) {
+            return upPut("icons/" + slug + "-" + stamp + ".jpg", blob, "image/jpeg").catch(function () { return ""; });
+          })
+        : Promise.resolve("");
+
+      upMsg("كنحسبو الملف…", true);
+      Promise.all([sha256Hex(upPicked.apk), iconPromise]).then(function (out) {
+        var sha = out[0], iconUrl = out[1] || "";
+        upMsg("كنرفعو التطبيق… 0%", true);
+        return upPut("apks/" + slug + "-" + stamp + ".apk", upPicked.apk,
+          "application/vnd.android.package-archive",
+          function (loaded, total) {
+            upProgress((loaded / total) * 100);
+            upMsg("كنرفعو التطبيق… " + Math.round((loaded / total) * 100) + "% · " + fmtMB(loaded), true);
+          }).then(function (apkUrl) {
+            return { sha: sha, iconUrl: iconUrl, apkUrl: apkUrl };
+          });
+      }).then(function (r) {
+        upMsg("كنسجلو الطلب…", true);
+        return submitSubmission({
+          name: name, tagline: tag, description: desc,
+          sizeBytes: upPicked.apk.size,
+          apkUrl: r.apkUrl, apkPath: r.apkUrl.split("/public/" + UP.bucket + "/")[1] || "",
+          iconUrl: r.iconUrl, iconPath: r.iconUrl ? (r.iconUrl.split("/public/" + UP.bucket + "/")[1] || "") : "",
+          sha256: r.sha
+        });
+      }).then(function () {
+        upProgress(100);
+        send.disabled = false;
+        form.reset();
+        upPicked = { apk: null, icon: null };
+        document.getElementById("apkName").textContent = ".apk · حتى 50 MB";
+        document.getElementById("iconName").textContent = "PNG ولا JPG · حتى 2 MB";
+        upMsg("توصّل الطلب 🖤 غادي يبان فـ المتجر من بعد ما نراجعوه.", true);
+      }).catch(function (err) {
+        send.disabled = false;
+        var code = String((err && err.message) || err);
+        upMsg(code === "network" ? "ما وصلش الاتصال. تحقّق من الإنترنت وعاود."
+          : code.indexOf("http-413") === 0 ? "الملف كبير على التخزين."
+          : code === "no-storage" ? "الرفع مازال ما تفعّلش."
+          : "ما قدرناش نرفعو. عاود من بعد شوية.", false);
+      });
+    });
+  }
+
   function render() {
+    if (location.hash === "#/upload") {
+      view.innerHTML = uploadView();
+      wireUpload();
+      return;
+    }
     var m = location.hash.match(/^#\/app\/([\w-]+)$/);
     var a = m && apps.filter(function (x) { return x.id === m[1]; })[0];
     if (m && !a && !apps.length) { view.innerHTML = skeleton(); return; }
