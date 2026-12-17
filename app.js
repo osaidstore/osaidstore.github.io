@@ -45,6 +45,7 @@
 
   function fmtSize(bytes) {
     if (!bytes) return "—";
+    if (bytes < 1048576) return Math.max(1, Math.round(bytes / 1024)) + " KB";
     var mb = bytes / 1048576;
     return (mb >= 10 ? Math.round(mb) : mb.toFixed(1)) + " MB";
   }
