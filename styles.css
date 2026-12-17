@@ -217,3 +217,38 @@ body.locked{overflow:hidden}
 }
 .follow.on-app{margin:0 0 20px}
 .follow:active{background:#17171f}
+
+/* ---------- مشاركة تطبيق (رفع من التيليفون) ---------- */
+.share{
+  display:flex; align-items:center; gap:10px; margin:0 0 18px; padding:13px 15px;
+  border-radius:16px; text-decoration:none; color:var(--text,#fff);
+  background:linear-gradient(140deg,rgba(255,122,26,.16),rgba(255,122,26,.04));
+  border:1px solid rgba(255,122,26,.32);
+}
+.share b{font-size:13.5px}
+.share span{font-size:12px;color:var(--dim,#9a9aa4);margin-inline-start:auto}
+.up-lead{margin:0 0 16px;font-size:13px;line-height:1.75;color:var(--dim,#9a9aa4)}
+.up-form{display:flex;flex-direction:column;gap:12px}
+.up-pick{
+  display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;
+  padding:16px;border-radius:16px;text-align:start;font:inherit;cursor:pointer;
+  background:#15151a;border:1px dashed rgba(255,255,255,.16);color:inherit;
+}
+.up-pick b{font-size:14px;font-weight:700}
+.up-pick small{font-size:11.5px;color:var(--dim,#9a9aa4);direction:ltr;text-align:start;word-break:break-all}
+.up-ic{display:inline-flex;width:22px;height:22px;margin-bottom:4px;color:#ff8a4c}
+.up-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.up-field{display:flex;flex-direction:column;gap:6px}
+.up-field span{font-size:12px;color:var(--dim,#9a9aa4)}
+.up-field input,.up-field textarea{
+  width:100%;box-sizing:border-box;padding:12px 13px;border-radius:13px;font:inherit;font-size:14px;
+  background:#15151a;border:1px solid rgba(255,255,255,.1);color:inherit;resize:vertical;
+}
+.up-field input:focus,.up-field textarea:focus{outline:none;border-color:rgba(255,122,26,.6)}
+.up-hp{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;padding:0;margin:-1px;opacity:0;pointer-events:none}
+.up-send{width:100%;border:0;cursor:pointer;margin:4px 0 0;font:inherit;font-weight:700;color:#fff}
+.up-send[disabled]{opacity:.6;cursor:default}
+.up-bar{height:6px;border-radius:6px;background:rgba(255,255,255,.09);overflow:hidden}
+.up-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff8a4c,#e2500f);transition:width .18s ease}
+.up-msg{margin:0;font-size:12.5px;line-height:1.7;color:#ffc9c9}
+.up-msg.ok{color:#9ae6b4}
