@@ -7,7 +7,7 @@ import {
   EmailAuthProvider, reauthenticateWithCredential, updatePassword
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 import {
-  getFirestore, collection, getDocs, getDoc, doc, setDoc, deleteDoc, query, where
+  getFirestore, collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, query, where
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
 const app = initializeApp(window.STORE_FB);
@@ -15,11 +15,14 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const COLL = window.STORE_COLLECTION || "apps";
 const GH = window.STORE_GH || {};
+const SUBS = window.STORE_SUBMISSIONS || "submissions";
+const UP = window.STORE_UPLOAD || null;
 
 const view = document.getElementById("view");
 const state = {
   ready: false, user: null, loading: false, error: "",
   apps: [], draftsBlocked: false, loaded: false,
+  reqs: [], reqLoading: false, reqErr: "", reqBusy: "",
   editing: null, shots: [],
   gh: { ready: false, checking: true, login: "", canWrite: null, err: "", token: "" }
 };
@@ -360,6 +363,8 @@ function listView() {
     (state.apps.length
       ? '<div class="rows">' + state.apps.map(row).join("") + "</div>"
       : '<p class="hint">لا توجد تطبيقات بعد. أضف أول تطبيق.</p>') +
+    '<a class="btn ghost" href="#/requests">' + svg("file") + "طلبات الناس" +
+      (state.reqs.length ? '<span class="pill warn">' + state.reqs.length + "</span>" : "") + "</a>" +
     '<div class="sec"><h2>الإعدادات</h2></div>' +
     '<div class="settings-row"><span><b>الرفع إلى GitHub</b><small>' + esc(ghState) + "</small></span></div>" +
     '<a class="settings-row" href="#/password"><span><b>تغيير كلمة السر</b><small>كلمة سر حساب Firebase</small></span>' + svg("chev") + "</a>" +
@@ -581,6 +586,160 @@ function passwordView() {
 }
 
 /* ---------- التوجيه ---------- */
+/* ---------- طلبات الناس: الرفع من المتجر، الموافقة هنا ---------- */
+function upBase() { return String((UP && UP.url) || "").replace(/\/+$/, ""); }
+
+function sha256Hex(buf) {
+  if (!window.crypto || !crypto.subtle) return Promise.resolve("");
+  return crypto.subtle.digest("SHA-256", buf).then(function (h) {
+    var out = "", v = new Uint8Array(h);
+    for (var i = 0; i < v.length; i++) out += ("0" + v[i].toString(16)).slice(-2);
+    return out;
+  });
+}
+function bufToBase64(buf) {
+  var bytes = new Uint8Array(buf), bin = "", chunk = 0x8000;
+  for (var i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+function delStored(path) {
+  if (!path || !UP || !UP.url || !UP.key) return Promise.resolve(false);
+  return fetch(upBase() + "/storage/v1/object/" + UP.bucket + "/" + path, {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + UP.key, apikey: UP.key }
+  }).then(function (r) { return r.ok; }).catch(function () { return false; });
+}
+
+async function loadRequests() {
+  state.reqLoading = true; state.reqErr = "";
+  try {
+    const snap = await getDocs(query(collection(db, SUBS), where("status", "==", "pending")));
+    const list = [];
+    snap.forEach((d) => list.push(Object.assign({ id: d.id }, d.data())));
+    list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    state.reqs = list;
+  } catch (e) {
+    state.reqErr = e.code || e.message || "error";
+  }
+  state.reqLoading = false;
+}
+
+function reqRow(r) {
+  const busy = state.reqBusy === r.id;
+  return '<article class="reqrow" data-req="' + esc(r.id) + '">' +
+    '<div class="reqhead">' +
+      (r.iconUrl
+        ? '<span class="icon has-img"><img src="' + esc(r.iconUrl) + '" alt="" loading="lazy"></span>'
+        : iconEl({ name: r.name || "?" })) +
+      '<span class="reqname"><b dir="auto">' + esc(r.name || "—") + "</b>" +
+        '<small dir="auto">' + esc(r.tagline || "") + "</small></span>" +
+      '<span class="pill draft">فـ الانتظار</span>' +
+    "</div>" +
+    (r.description ? '<p class="reqdesc" dir="auto">' + esc(r.description) + "</p>" : "") +
+    '<p class="reqmeta" dir="ltr">' + esc(fmtSize(r.sizeBytes)) + " · SHA-256 " +
+      esc(String(r.sha256 || "").slice(0, 12) || "—") + "…</p>" +
+    '<p class="reqsafe">كنتأكدو من بصمة الملف قبل النشر، وإلا ما كيتنشرش.</p>' +
+    '<div class="reqacts">' +
+      '<button class="btn primary sm" data-act="approve" data-id="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">" +
+        (busy ? "جارٍ النشر…" : svg("check") + "موافقة") + "</button>" +
+      '<button class="btn ghost sm" data-act="reject" data-id="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">" +
+        svg("x") + "رفض</button>" +
+      '<a class="btn ghost sm" href="' + esc(r.apkUrl || "#") + '" target="_blank" rel="noopener">الملف</a>' +
+    "</div></article>";
+}
+
+function requestsView() {
+  document.title = "طلبات الناس · لوحة التحكم";
+  view.className = "wrap admin";
+  if (!state.reqLoading && !state.reqs.length && !state.reqErr) {
+    loadRequests().then(() => requestsView());
+  }
+  view.innerHTML =
+    '<a class="btn ghost" href="#/apps">' + svg("chev") + "رجوع</a>" +
+    '<div class="sec"><h2>طلبات الناس</h2><span>' + state.reqs.length + " فـ الانتظار</span></div>" +
+    (state.reqErr
+      ? '<p class="warn-note">تعذّر تحميل الطلبات (' + esc(state.reqErr) + ").</p>"
+      : state.reqLoading
+        ? '<p class="hint">جارٍ التحميل…</p>'
+        : state.reqs.length
+          ? state.reqs.map(reqRow).join("")
+          : '<p class="hint">ما كاين حتى طلب دابا.</p>');
+}
+
+async function approveReq(id) {
+  const r = state.reqs.find((x) => x.id === id);
+  if (!r || state.reqBusy) return;
+  state.reqBusy = id; requestsView();
+  try {
+    if (!ghToken()) throw new Error("no-token");
+    const res = await fetch(r.apkUrl, { cache: "no-store" });
+    if (!res.ok) throw new Error("http-" + res.status);
+    const buf = await res.arrayBuffer();
+    const h = await sha256Hex(buf);
+    if (r.sha256 && h && h !== r.sha256) throw new Error("checksum");
+    if (buf.byteLength > (GH.maxApkMB || 70) * 1048576) throw new Error("big");
+    const appId = slug(r.name || "app");
+    const apkPath = (GH.apkDir || "apps") + "/" + appId + ".apk";
+    await ghPut(apkPath, bufToBase64(buf), "publish " + (r.name || appId));
+    let iconUrl = "";
+    if (r.iconUrl) {
+      try {
+        const ir = await fetch(r.iconUrl, { cache: "no-store" });
+        if (ir.ok) {
+          const ib = await ir.blob();
+          const ipath = (GH.imgDir || "assets/uploads") + "/" + appId + "-icon.jpg";
+          await ghPut(ipath, await fileToBase64(ib), "icon " + (r.name || appId));
+          iconUrl = (GH.pagesBase || "") + "/" + ipath;
+        }
+      } catch (e) {}
+    }
+    await setDoc(doc(db, COLL, appId), {
+      name: r.name || appId,
+      tagline: r.tagline || "",
+      description: r.description || "",
+      whatsNew: [],
+      iconUrl: iconUrl,
+      screenshots: [],
+      apkUrl: (GH.pagesBase || "") + "/" + apkPath,
+      version: "1.0",
+      sizeBytes: Number(r.sizeBytes) || buf.byteLength,
+      updatedAt: new Date().toISOString().slice(0, 10),
+      status: "published",
+      likes: 0,
+      downloads: 0
+    }, { merge: true });
+    await updateDoc(doc(db, SUBS, id), { status: "approved", approvedAt: new Date().toISOString() });
+    state.reqBusy = "";
+    await loadRequests();
+    await loadApps();
+    requestsView();
+  } catch (e) {
+    state.reqBusy = "";
+    requestsView();
+    showNote("ما قدرناش ننشرو: " + (ghMsg(e.message) || e.message));
+  }
+}
+
+async function rejectReq(id) {
+  const r = state.reqs.find((x) => x.id === id);
+  if (!r || state.reqBusy) return;
+  state.reqBusy = id; requestsView();
+  try {
+    await delStored(r.apkPath);
+    if (r.iconPath) await delStored(r.iconPath);
+    await updateDoc(doc(db, SUBS, id), { status: "rejected", rejectedAt: new Date().toISOString() });
+    state.reqBusy = "";
+    await loadRequests();
+    requestsView();
+  } catch (e) {
+    state.reqBusy = "";
+    requestsView();
+    showNote("ما قدرناش نرفض: " + (e.message || e));
+  }
+}
+
 function route() {
   if (!state.ready) return loadingView();
   if (!state.user) return gateView();
@@ -589,6 +748,7 @@ function route() {
   if (h === "logout") { signOut(auth); return; }
   if (h === "password") return passwordView();
   if (h === "new") return formView(null);
+  if (h === "requests") return requestsView();
   if (h.indexOf("edit/") === 0) {
     const a = state.apps.find((x) => x.id === h.slice(5));
     if (a) return formView(a);
@@ -660,7 +820,9 @@ view.addEventListener("click", async (e) => {
   } else if (act === "retry") {
     const k = t.getAttribute("data-kind");
     if (lastFiles[k]) handleFiles(k, lastFiles[k]);
-  } else if (act === "cancel") {
+  } else if (act === "approve") approveReq(t.getAttribute("data-id"));
+  else if (act === "reject") rejectReq(t.getAttribute("data-id"));
+  else if (act === "cancel") {
     if (state.uploadXhr) { try { state.uploadXhr.abort(); } catch (err) {} }
   }
 });
