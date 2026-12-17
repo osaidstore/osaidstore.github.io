@@ -732,7 +732,7 @@
     });
   }
   function upSlug(text) {
-    return String(text || "app").toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, "-")
+    return String(text || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "").slice(0, 40) || "app";
   }
   function submitSubmission(rec) {
