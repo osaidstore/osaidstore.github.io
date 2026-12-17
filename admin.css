@@ -171,3 +171,21 @@ body.admin .top{border-bottom-color:rgba(255,107,53,.32)}
 }
 .up-cancel[hidden]{display:none}
 .up-warn{margin:7px 0 0;font-size:10.5px;line-height:1.5;color:#f0c27a}
+
+/* ---------- طلبات الناس ---------- */
+.reqrow{
+  display:block; padding:14px; border-radius:16px; margin-bottom:12px;
+  background:#15151a; border:1px solid rgba(255,255,255,.09);
+}
+.reqhead{display:flex; align-items:center; gap:10px}
+.reqhead .icon{width:44px;height:44px;border-radius:12px;flex:0 0 auto}
+.reqhead .icon img{width:100%;height:100%;object-fit:cover;border-radius:12px}
+.reqname{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.reqname b{font-size:14px}
+.reqname small{font-size:11.5px;color:var(--dim,#9a9aa4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reqdesc{margin:10px 0 0;font-size:12.5px;line-height:1.7;color:#c9c9d1}
+.reqmeta{margin:8px 0 0;font-size:11px;color:var(--dim,#9a9aa4);word-break:break-all}
+.reqsafe{margin:6px 0 0;font-size:11.5px;color:#9ae6b4}
+.reqacts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.btn.sm{height:38px;padding:0 14px;font-size:13px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;border-radius:12px}
+.pill.warn{background:rgba(255,122,26,.18);color:#ffb27a}
